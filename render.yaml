@@ -1,0 +1,23 @@
+# Render Blueprint: in Render choose New > Blueprint and pick this repo.
+# Render asks for each "sync: false" value when the service is created; secrets never go in this file.
+services:
+  - type: web
+    name: cmgrids-whatsapp-bot
+    runtime: docker          # builds the Dockerfile; Render sets PORT and gunicorn binds to it
+    plan: free               # free instances sleep after 15 idle minutes; "starter" stays awake
+    healthCheckPath: /privacy
+    envVars:
+      - key: WA_TOKEN
+        sync: false
+      - key: WA_VERIFY_TOKEN
+        sync: false
+      - key: WA_PHONE_NUMBER_ID
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: CLAUDE_MODEL
+        value: claude-haiku-5-5
+      - key: FAQ_MODE
+        value: "true"        # 5 set questions, no Claude credits needed; "false" to answer with Claude
+      - key: ECHO_MODE
+        value: "false"

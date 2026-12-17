@@ -1,0 +1,6 @@
+# secrets: set these as environment variables on the host instead
+.env
+__pycache__/
+*.zip
+# source PDFs: only needed to rebuild data/kb.json, not to run the bot (too large for the repo)
+*.pdf

@@ -1,0 +1,6 @@
+anthropic
+flask
+requests
+mcp<2
+python-dotenv
+gunicorn
