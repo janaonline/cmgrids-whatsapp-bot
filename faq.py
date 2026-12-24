@@ -7,6 +7,9 @@ Design Manual PDF p.133-138). PAGES lists the manual pages the bot sends as imag
 Language: a message in Hindi (Devanagari) gets a Hindi reply, one in English or Hinglish gets an
 English reply. A bare number keeps the sender's last language. "hindi" / "हिंदी" and
 "english" / "इंग्लिश" switch it.
+
+Flow: a greeting ("hi") gets the JUSP welcome and a language choice (1 = English, 2 = Hindi);
+the reply to that gets the menu of 5 questions in the chosen language.
 """
 import re
 
@@ -113,8 +116,11 @@ KEYWORDS = [
      ["cable", "gap", "depth", "gehrai", "केबल", "गहराई", "गैप", "फासला"]),
 ]
 
-GREETINGS = ["hi", "hii", "hello", "hey", "hlo", "namaste", "namaskar", "menu", "help", "start",
-             "नमस्ते", "नमस्कार", "हेलो", "हाय", "मेनू", "मेन्यू", "शुरू", "मदद"]
+# A greeting gets the JUSP welcome and the language choice; the 5 questions follow once a
+# language is picked. "menu" / "help" skip the welcome and show the questions straight away.
+GREETINGS = ["hi", "hii", "hello", "hey", "hlo", "namaste", "namaskar", "start",
+             "नमस्ते", "नमस्कार", "हेलो", "हाय", "शुरू"]
+MENU_WORDS = ["menu", "help", "मेनू", "मेन्यू", "मदद"]
 TO_HINDI = ["hindi", "हिंदी", "हिन्दी"]
 TO_ENGLISH = ["english", "इंग्लिश", "अंग्रेज़ी", "अंग्रेजी"]
 
@@ -137,9 +143,22 @@ def _norm_set(words):
 
 _KEYWORDS = [([_norm(k).strip() for k in strong], [_norm(k).strip() for k in weak])
              for strong, weak in KEYWORDS]
-_GREETINGS, _TO_HINDI, _TO_ENGLISH = _norm_set(GREETINGS), _norm_set(TO_HINDI), _norm_set(TO_ENGLISH)
+_GREETINGS, _MENU_WORDS = _norm_set(GREETINGS), _norm_set(MENU_WORDS)
+_TO_HINDI, _TO_ENGLISH = _norm_set(TO_HINDI), _norm_set(TO_ENGLISH)
 
 _LAST_LANG = {}  # sender -> "en" or "hi"; kept in memory, so it resets when the bot restarts
+_AWAITING_LANG = set()  # senders who were just asked to pick a language (1 = English, 2 = Hindi)
+
+
+def welcome() -> str:
+    """First reply to a greeting: the JUSP welcome and the language choice, in both languages."""
+    return ("🙏 Welcome! JUSP welcomes you to the CM GRIDS Design Manual bot.\n"
+            "JUSP आपका स्वागत करता है।\n\n"
+            "Which language do you prefer?\n"
+            "आप कौन सी भाषा पसंद करेंगे?\n\n"
+            "1. English\n"
+            "2. हिंदी (Hindi)\n\n"
+            "Reply 1 or 2. / 1 या 2 भेजें।")
 
 
 def menu(lang: str = "en") -> str:
@@ -198,15 +217,20 @@ def respond(text: str, search=None, user=None):
     number, used only to remember their language."""
     t = (text or "").strip()
     n = _norm(t).strip()
-    if n in _TO_HINDI:
+    awaiting = user in _AWAITING_LANG
+    _AWAITING_LANG.discard(user)
+    if n in _TO_HINDI or (awaiting and n == "2"):
         _LAST_LANG[user] = "hi"
         return menu("hi"), [], "hi"
-    if n in _TO_ENGLISH:
+    if n in _TO_ENGLISH or (awaiting and n == "1"):
         _LAST_LANG[user] = "en"
         return menu("en"), [], "en"
+    if not n or n in _GREETINGS:
+        _AWAITING_LANG.add(user)
+        return welcome(), [], _LAST_LANG.get(user, "en")
     lang = language(t, user)
     _LAST_LANG[user] = lang
-    if not n or n in _GREETINGS:
+    if n in _MENU_WORDS:
         return menu(lang), [], lang
     if n.isdigit() and 1 <= int(n) <= len(QUESTIONS["en"]):
         i = int(n) - 1
