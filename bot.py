@@ -69,10 +69,17 @@ class Mcp:
         res = await self.session.call_tool(name, args)
         return "\n".join(c.text for c in res.content if hasattr(c, "text"))
 
-async def answer(mcp: Mcp, question: str) -> str:
+LANG_RULE = {
+    "en": "\n- The user chose English: reply in English, even if the question is in Hinglish or Hindi.",
+    "hi": "\n- The user chose Hindi: reply in Hindi (Devanagari script), even if the question is in English or Hinglish.",
+}
+
+async def answer(mcp: Mcp, question: str, lang=None) -> str:
+    """Claude's answer. `lang` ("en"/"hi") is the language the user picked, if they picked one."""
+    system = SYSTEM + LANG_RULE.get(lang, "")
     messages = [{"role": "user", "content": question}]
     for _ in range(5):  # tool-use loop, capped
-        resp = claude.messages.create(model=MODEL, max_tokens=800, system=SYSTEM,
+        resp = claude.messages.create(model=MODEL, max_tokens=800, system=system,
                                       tools=mcp.tools, messages=messages)
         if resp.stop_reason != "tool_use":
             return "".join(b.text for b in resp.content if b.type == "text").strip()
@@ -169,7 +176,16 @@ def reply_for(text: str, user=None):
         return faq.respond(text, search=search_manual, user=user)
     if ECHO_MODE:
         return f"Echo: {text}", [], "en"
-    reply = run(answer(get_mcp(), text))
+    # Same welcome, language choice and menu as FAQ mode; those steps never call Claude.
+    step = faq.preamble(text, user, demo=False)
+    if step:
+        return step
+    lang = faq.chosen_language(user)
+    i = faq.pick(text)
+    if i is not None:  # a number from the menu: ask Claude that question
+        lang = lang or faq.last_language(user)
+        text = faq.QUESTIONS[lang][i]
+    reply = run(answer(get_mcp(), text, lang))
     return reply, cited_pages(reply), faq.language(reply, user)
 
 @app.get("/webhook")

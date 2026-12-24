@@ -148,6 +148,7 @@ _TO_HINDI, _TO_ENGLISH = _norm_set(TO_HINDI), _norm_set(TO_ENGLISH)
 
 _LAST_LANG = {}  # sender -> "en" or "hi"; kept in memory, so it resets when the bot restarts
 _AWAITING_LANG = set()  # senders who were just asked to pick a language (1 = English, 2 = Hindi)
+_CHOSEN_LANG = {}  # sender -> language they picked themselves (welcome, "english", "hindi")
 
 
 def welcome() -> str:
@@ -161,13 +162,14 @@ def welcome() -> str:
             "Reply 1 or 2. / 1 या 2 भेजें।")
 
 
-def menu(lang: str = "en") -> str:
+def menu(lang: str = "en", demo: bool = True) -> str:
+    """The 5 questions. demo=False (Claude mode) drops the "(demo)" label."""
     if lang == "hi":
-        lines = ["CM GRIDS डिज़ाइन मैनुअल बॉट (डेमो)। सवाल का नंबर भेजें:"]
+        lines = ["CM GRIDS डिज़ाइन मैनुअल बॉट" + (" (डेमो)" if demo else "") + "। सवाल का नंबर भेजें:"]
         lines += [f"{i}. {q}" for i, q in enumerate(QUESTIONS["hi"], 1)]
         lines += ["या अपना सवाल लिखें।", "For English, type 'english'."]
     else:
-        lines = ["CM GRIDS Design Manual bot (demo). Reply with a number:"]
+        lines = ["CM GRIDS Design Manual bot" + (" (demo)" if demo else "") + ". Reply with a number:"]
         lines += [f"{i}. {q}" for i, q in enumerate(QUESTIONS["en"], 1)]
         lines += ["Or type your question.", "हिंदी में जवाब के लिए 'हिंदी' लिखें।"]
     return "\n".join(lines)
@@ -211,29 +213,54 @@ def _manual_page(found: str):
     return int(m.group(1)) if m else None
 
 
-def respond(text: str, search=None, user=None):
-    """Reply to one message: returns (reply text, Design Manual pages to send as images, language).
-    `search(text)` returns the closest manual passage, if available. `user` is the sender's
-    number, used only to remember their language."""
+def preamble(text: str, user=None, demo: bool = True):
+    """The welcome, language choice and menu steps, shared by FAQ mode and Claude mode.
+    Returns (reply text, [], language) when the message is one of those steps, else None."""
     t = (text or "").strip()
     n = _norm(t).strip()
     awaiting = user in _AWAITING_LANG
     _AWAITING_LANG.discard(user)
-    if n in _TO_HINDI or (awaiting and n == "2"):
-        _LAST_LANG[user] = "hi"
-        return menu("hi"), [], "hi"
-    if n in _TO_ENGLISH or (awaiting and n == "1"):
-        _LAST_LANG[user] = "en"
-        return menu("en"), [], "en"
+    for lang, words, choice in (("hi", _TO_HINDI, "2"), ("en", _TO_ENGLISH, "1")):
+        if n in words or (awaiting and n == choice):
+            _LAST_LANG[user] = _CHOSEN_LANG[user] = lang
+            return menu(lang, demo), [], lang
     if not n or n in _GREETINGS:
         _AWAITING_LANG.add(user)
         return welcome(), [], _LAST_LANG.get(user, "en")
+    if n in _MENU_WORDS:  # "मेनू" shows Hindi; "menu" keeps the language they picked
+        lang = "hi" if DEVANAGARI.search(t) else _CHOSEN_LANG.get(user, "en")
+        _LAST_LANG[user] = lang
+        return menu(lang, demo), [], lang
+    return None
+
+
+def pick(text: str):
+    """Index of the menu question for a bare number 1-5 (Hindi digits too), else None."""
+    n = _norm(text or "").strip()
+    return int(n) - 1 if n.isdigit() and 1 <= int(n) <= len(QUESTIONS["en"]) else None
+
+
+def chosen_language(user=None):
+    """The language the sender picked themselves, or None if they never picked one."""
+    return _CHOSEN_LANG.get(user)
+
+
+def last_language(user=None) -> str:
+    return _LAST_LANG.get(user, "en")
+
+
+def respond(text: str, search=None, user=None):
+    """Reply to one message: returns (reply text, Design Manual pages to send as images, language).
+    `search(text)` returns the closest manual passage, if available. `user` is the sender's
+    number, used only to remember their language."""
+    step = preamble(text, user)
+    if step:
+        return step
+    t = (text or "").strip()
     lang = language(t, user)
     _LAST_LANG[user] = lang
-    if n in _MENU_WORDS:
-        return menu(lang), [], lang
-    if n.isdigit() and 1 <= int(n) <= len(QUESTIONS["en"]):
-        i = int(n) - 1
+    i = pick(t)
+    if i is not None:
         return _answer(i, lang), PAGES[i], lang
     i = match(t)
     if i is not None:
